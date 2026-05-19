@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Round Robin Automático</title>
+
+<style>
+
+body{
+    font-family: Arial;
+    background:#f5f5f5;
+    padding:20px;
+}
+
+.section{
+    background:white;
+    padding:20px;
+    margin-bottom:30px;
+    border-radius:10px;
+    box-shadow:0 0 10px rgba(0,0,0,0.1);
+}
+
+table{
+    border-collapse:collapse;
+    margin-top:10px;
+}
+
+th,td{
+    border:1px solid #999;
+    padding:5px;
+    text-align:center;
+    min-width:30px;
+}
+
+th{
+    background:#ddd;
+}
+
+input{
+    width:70px;
+    text-align:center;
+}
+
+button{
+    padding:10px 20px;
+    margin-top:15px;
+    cursor:pointer;
+}
+
+.run{
+    background:yellow;
+}
+
+.wait{
+    background:#d9ead3;
+}
+
+.finish{
+    background:#f4cccc;
+}
+
+.empty{
+    background:white;
+}
+
+.gantt td{
+    width:25px;
+    height:25px;
+    padding:0;
+}
+
+.gantt td.cola{
+    font-size:11px;
+    padding:2px;
+}
+
+.orange{
+    background:#fce5cd;
+}
+
+.green{
+    background:#d9ead3;
+}
+
+.legend{
+    display:flex;
+    gap:20px;
+    margin-top:10px;
+}
+
+.box{
+    width:20px;
+    height:20px;
+    display:inline-block;
+    border:1px solid black;
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="section">
+
+<h1>Pregunta 2 - Round Robin Quantum = 3</h1>
+
+<label>Cantidad de Procesos:</label>
+<input type="number" id="cantidadP2" value="5" min="1">
+
+<button onclick="crearTablaP2()">Generar Tabla</button>
+
+<table id="tablaP2">
+
+<thead>
+<tr>
+<th>Proceso</th>
+<th>Arrive Time</th>
+<th>Burst Time</th>
+</tr>
+</thead>
+
+<tbody></tbody>
+
+</table>
+
+<button onclick="resolverP2()">Resolver Pregunta 2</button>
+
+<div id="resultadoP2"></div>
+
+</div>
+
+<div class="section">
+
+<h1>Pregunta 3 - Quantum 2,3,4</h1>
+
+<label>Cantidad de Procesos:</label>
+<input type="number" id="cantidadP3" value="4" min="1">
+
+<button onclick="crearTablaP3()">Generar Tabla</button>
+
+<table id="tablaP3">
+
+<thead>
+<tr>
+<th>Proceso</th>
+<th>Arrive Time</th>
+<th>Burst Time</th>
+</tr>
+</thead>
+
+<tbody></tbody>
+
+</table>
+
+<button onclick="resolverP3()">Resolver Pregunta 3</button>
+
+<div id="resultadoP3"></div>
+
+</div>
+
+<script>
+
+function crearTablaP2(){
+
+    let cantidad = parseInt(document.getElementById("cantidadP2").value);
+
+    let tbody = document.querySelector("#tablaP2 tbody");
+
+    tbody.innerHTML = "";
+
+    for(let i=1;i<=cantidad;i++){
+
+        tbody.innerHTML += `
+        <tr>
+            <td>P${i}</td>
+            <td><input type="number" value="0"></td>
+            <td><input type="number" value="1"></td>
+        </tr>
+        `;
+    }
+}
+
+function crearTablaP3(){
+
+    let cantidad = parseInt(document.getElementById("cantidadP3").value);
+
+    let tbody = document.querySelector("#tablaP3 tbody");
+
+    tbody.innerHTML = "";
+
+    for(let i=1;i<=cantidad;i++){
+
+        tbody.innerHTML += `
+        <tr>
+            <td>P${i}</td>
+            <td><input type="number" value="0"></td>
+            <td><input type="number" value="1"></td>
+        </tr>
+        `;
+    }
+}
+
+function roundRobin(procesos, quantum){
+
+    // Normalizar y preparar procesos: asegurar números y valores por defecto
+    procesos = procesos.map(p => ({
+        name: p.name,
+        arrive: Number(p.arrive) || 0,
+        burst: Number(p.burst) || 0,
+        remaining: Number(p.burst) || 0,
+        ct:0,
+        wt:0,
+        tat:0,
+        agregado:false
+    }));
+
+    let tiempo = 0;
+
+    let cola = [];
+
+    let gantt = [];
+
+    let completados = 0;
+
+    // Marcar procesos con burst <= 0 como ya completados (evita bucle infinito)
+    procesos.forEach(p => {
+        if (!Number.isFinite(p.remaining) || p.remaining <= 0) {
+            p.ct = p.arrive || 0;
+            p.wt = 0;
+            p.tat = 0;
+            p.agregado = true; // no debe agregarse a la cola
+            completados++;
+        }
+    });
+
+    // Si todos los procesos ya están completados (p.ej. todos tienen burst 0), retornar resultado inmediato
+    if (completados === procesos.length) {
+        // calcular AWT/ACT (ya son 0) y devolver estructura consistente
+        let totalWT = 0;
+        let totalTAT = 0;
+        procesos.forEach(p => {
+            totalWT += p.wt || 0;
+            totalTAT += p.tat || 0;
+        });
+        let awt = procesos.length ? (totalWT / procesos.length) : 0;
+        let act = procesos.length ? (totalTAT / procesos.length) : 0;
+        return {
+            procesos: procesos,
+            gantt: gantt,
+            awt: awt,
+            act: act
+        };
+    }
+
+    while(completados < procesos.length){
+
+        procesos.forEach(p=>{
+
+            if(
+                p.arrive <= tiempo &&
+                p.remaining > 0 &&
+                !p.agregado
+            ){
+
+                cola.push(p);
+                p.agregado = true;
+
+            }
+
+        });
+
+        if(cola.length === 0){
+
+            gantt.push("IDLE");
+            tiempo++;
+            continue;
+
+        }
+
+        let actual = cola.shift();
+
+        let ejecutar = Math.min(quantum, actual.remaining);
+
+        for(let i=0;i<ejecutar;i++){
+
+            gantt.push(actual.name);
+
+            tiempo++;
+
+            procesos.forEach(p=>{
+
+                if(
+                    p.arrive <= tiempo &&
+                    p.remaining > 0 &&
+                    !p.agregado
+                ){
+
+                    cola.push(p);
+                    p.agregado = true;
+
+                }
+
+            });
+
+        }
+
+        actual.remaining -= ejecutar;
+
+        // Si el proceso aún no ha terminado, se vuelve a añadir a la cola
+        if (actual.remaining > 0) {
+            cola.push(actual);
+        } else {
+            // Si el proceso ha terminado
+            actual.ct = tiempo; // Completion Time
+            actual.wt = actual.ct - actual.arrive - actual.burst; // Waiting Time
+            actual.tat = actual.ct - actual.arrive; // Turnaround Time
+            completados++;
+        }
+
+    } // Fin del bucle while
+
+    // Calcular AWT y ACT después de que todos los procesos hayan terminado
+    let totalWT = 0;
+    let totalTAT = 0;
+    procesos.forEach(p => {
+        totalWT += p.wt;
+        totalTAT += p.tat;
+    });
+
+    let awt = totalWT / procesos.length;
+    let act = totalTAT / procesos.length;
+
+    return {
+        procesos: procesos,
+        gantt: gantt,
+        awt: awt,
+        act: act
+    };
+
+}
+
+
+function generarGantt(resultado, titulo){
+
+    let html = "";
+
+    titulo = titulo || "Diagrama de Gantt";
+
+    html += `<h2>${titulo}</h2>`;
+
+    html += "<table class='gantt'>";
+
+    // header: timeline indices
+    html += "<tr><th>Proceso</th>";
+    // mostrar índices desde 0 hasta tiempo final (incluido) para que el eje sea consistente
+    for(let i=0;i<=resultado.gantt.length;i++){
+        html += `<th>${i}</th>`;
+    }
+    html += "</tr>";
+
+    // row showing the queue/execution sequence (like la imagen)
+    html += `<tr><td>Cola</td>`;
+    for(let i=0;i<=resultado.gantt.length;i++){
+        let name = '';
+        if (i < resultado.gantt.length) {
+            name = resultado.gantt[i] === 'IDLE' ? '' : resultado.gantt[i];
+        }
+        html += `<td class='cola'>${name}</td>`;
+    }
+    html += `</tr>`;
+
+    // Mostrar una fila por proceso con su presencia a lo largo del tiempo
+    resultado.procesos.forEach(p=>{
+
+        html += `<tr><td>${p.name}</td>`;
+
+        for(let t=0;t<=resultado.gantt.length;t++){
+
+            if (t < resultado.gantt.length && resultado.gantt[t] === p.name){
+
+                let esFinal =
+                    (t === resultado.gantt.length-1 ||
+                    resultado.gantt[t+1] !== p.name);
+
+                if(esFinal){
+
+                    html += "<td class='finish'>F</td>";
+
+                }else{
+
+                    html += "<td class='run'>L</td>";
+
+                }
+
+            } else {
+
+                // Marcar como esperando (E) si el proceso ha llegado y aún no ha completado
+                // Es más informativo colorear todos los intervalos entre la llegada y la completitud
+                // donde el proceso no está ejecutándose.
+                let ctLimit = (p.ct && Number(p.ct) > 0) ? Number(p.ct) : resultado.gantt.length;
+                let arriveTime = Number(p.arrive) || 0;
+
+                if (t >= arriveTime && t < ctLimit) {
+                    html += "<td class='wait'>E</td>";
+                } else {
+                    html += "<td></td>";
+                }
+
+            }
+
+        }
+
+        html += "</tr>";
+
+    });
+
+    html += "</table>";
+
+    html += `
+    <div class="legend">
+
+        <div>
+            <span class="box run"></span>
+            L = Ejecutando
+        </div>
+
+        <div>
+            <span class="box wait"></span>
+            E = Esperando
+        </div>
+
+        <div>
+            <span class="box finish"></span>
+            F = Finalizado
+        </div>
+
+    </div>
+    `;
+
+    return html;
+
+}
+
+
+function generarTablaResultados(resultado){
+
+    let html = "";
+
+    html += "<h2>Calcular AWT y ACT</h2>";
+
+    html += `
+    <table>
+
+    <tr>
+        <th>Proceso</th>
+        <th>WT</th>
+        <th>CT (TAT)</th>
+    </tr>
+    `;
+
+    // acumuladores numéricos
+    let sumaWT = 0;
+    let exprWT = [];
+
+    let sumaTAT = 0;
+    let exprTAT = [];
+
+    resultado.procesos.forEach((p)=>{
+
+        // asegurar números y formateo a 2 decimales
+        let wt = Number(p.wt) || 0;
+        let ct = Number(p.ct) || 0;
+        let arrive = Number(p.arrive) || 0;
+        let burst = Number(p.burst) || 0;
+        let tat = Number(p.tat) || 0;
+
+        // Mostrar fórmulas de cálculo
+        let formulaWT = `${ct.toFixed(0)} - ${arrive.toFixed(0)} - ${burst.toFixed(0)} = ${wt.toFixed(2)}`;
+        let formulaTAT = `${ct.toFixed(0)} - ${arrive.toFixed(0)} = ${tat.toFixed(2)}`;
+
+        html += `
+        <tr>
+
+            <td>${p.name}</td>
+
+            <td>
+                ${formulaWT}
+            </td>
+
+            <td>
+                ${formulaTAT}
+            </td>
+
+        </tr>
+        `;
+
+        sumaWT += wt;
+        exprWT.push(wt.toFixed(2));
+
+        sumaTAT += tat;
+        exprTAT.push(tat.toFixed(2));
+
+    });
+
+    let awt = (sumaWT / resultado.procesos.length) || 0;
+    let act = (sumaTAT / resultado.procesos.length) || 0;
+
+    html += `
+    <tr>
+
+        <th class="orange">AWT</th>
+
+        <th colspan="2">
+
+            (${exprWT.join(' + ')}) / ${resultado.procesos.length}
+
+            = ${awt.toFixed(2)}
+
+        </th>
+
+    </tr>
+
+    <tr>
+
+        <th class="green">ACT</th>
+
+        <th colspan="2">
+
+            (${exprTAT.join(' + ')}) / ${resultado.procesos.length}
+
+            = ${act.toFixed(2)}
+
+        </th>
+
+    </tr>
+    `;
+
+    html += "</table>";
+
+    return html;
+}
+
+function resolverP2(){
+
+    let filas = document.querySelectorAll("#tablaP2 tbody tr");
+
+    let procesos = [];
+
+    filas.forEach(f=>{
+
+        procesos.push({
+
+            name:f.cells[0].innerText,
+
+            arrive:parseInt(
+                f.cells[1].querySelector("input").value
+            ) || 0,
+
+            burst:parseInt(
+                f.cells[2].querySelector("input").value
+            ) || 0
+
+        });
+
+    });
+
+    let resultado = roundRobin(procesos,3);
+
+    let html = "";
+
+    html += generarGantt(resultado, '2.1 Diagrama de Gantt (Q=3)');
+
+    html += generarTablaResultados(resultado);
+
+    document.getElementById("resultadoP2").innerHTML = html;
+
+}
+
+function resolverP3(){
+
+    let filas = document.querySelectorAll("#tablaP3 tbody tr");
+
+    let procesosBase = [];
+
+    filas.forEach(f=>{
+
+        procesosBase.push({
+
+            name:f.cells[0].innerText,
+
+            arrive:parseInt(
+                f.cells[1].querySelector("input").value
+            ) || 0,
+
+            burst:parseInt(
+                f.cells[2].querySelector("input").value
+            ) || 0
+
+        });
+
+    });
+
+    let html = "";
+
+    let mejores = [];
+
+    [2,3,4].forEach(q=>{
+
+        let copia = JSON.parse(JSON.stringify(procesosBase));
+
+        let resultado = roundRobin(copia,q);
+
+        mejores.push({ q:q, awt:Number(resultado.awt) || 0 });
+
+        html += `<h1>Quantum ${q}</h1>`;
+
+        html += generarGantt(resultado, `3.1 Diagrama de Gantt (Q=${q})`);
+
+        html += generarTablaResultados(resultado);
+
+        html += "<hr>";
+
+    });
+
+    mejores.sort((a,b)=>a.awt-b.awt);
+
+    html += `
+    <h2>3.4 Tiempo de espera óptimo</h2>
+    `;
+
+    if (mejores.length > 0) {
+        // Formatear AWT con 2 decimales y coma como separador decimal para presentación
+        const format = v => (Number(v).toFixed(2)).toString().replace('.',',');
+
+        // Lista de quanta con sus AWTs
+        let lista = mejores.map(m => `Q${m.q} (${format(m.awt)})`).join(' , ');
+
+        // Mejor quantum
+        let mejor = mejores[0];
+
+        // Comparación con los demás
+        let otros = mejores.slice(1);
+
+        let comparacion = '';
+        if (otros.length > 0) {
+            comparacion = ' que es menor que ' + otros.map(o => `Q${o.q} (${format(o.awt)})`).join(' y ');
+        } else {
+            comparacion = '.';
+        }
+
+        html += `
+        <p>
+        Según el análisis realizado, el Quantum más óptimo es <strong>Q${mejor.q}</strong> ya que tiene un AWT de <strong>${format(mejor.awt)}</strong>${comparacion}
+        </p>
+
+        <p>Resumen de AWT por Quantum: ${lista}.</p>
+        `;
+
+    } else {
+        html += `<p>No hay resultados válidos para calcular el Quantum óptimo.</p>`;
+    }
+
+    document.getElementById("resultadoP3").innerHTML = html;
+
+}
+
+crearTablaP2();
+
+crearTablaP3();
+
+</script>
+
+</body>
+</html>
