@@ -212,17 +212,16 @@ function roundRobin(procesos, quantum){
         remaining: Number(p.burst) || 0,
         ct:0,
         wt:0,
-        tat:0,
-        agregado:false
+        tat:0
     }));
 
     let tiempo = 0;
-
     let cola = [];
-
     let gantt = [];
-
+    let colaSnapshots = [];
     let completados = 0;
+    let actual = null;
+    let quantumUsado = 0;
 
     // Marcar procesos con burst <= 0 como ya completados (evita bucle infinito)
     procesos.forEach(p => {
@@ -230,14 +229,12 @@ function roundRobin(procesos, quantum){
             p.ct = p.arrive || 0;
             p.wt = 0;
             p.tat = 0;
-            p.agregado = true; // no debe agregarse a la cola
             completados++;
         }
     });
 
     // Si todos los procesos ya están completados (p.ej. todos tienen burst 0), retornar resultado inmediato
     if (completados === procesos.length) {
-        // calcular AWT/ACT (ya son 0) y devolver estructura consistente
         let totalWT = 0;
         let totalTAT = 0;
         procesos.forEach(p => {
@@ -249,6 +246,7 @@ function roundRobin(procesos, quantum){
         return {
             procesos: procesos,
             gantt: gantt,
+            colaSnapshots: colaSnapshots,
             awt: awt,
             act: act
         };
@@ -256,72 +254,49 @@ function roundRobin(procesos, quantum){
 
     while(completados < procesos.length){
 
-        procesos.forEach(p=>{
-
-            if(
+        procesos.forEach(p => {
+            if (
                 p.arrive <= tiempo &&
                 p.remaining > 0 &&
-                !p.agregado
-            ){
-
+                p !== actual &&
+                !cola.includes(p)
+            ) {
                 cola.push(p);
-                p.agregado = true;
-
             }
-
         });
 
-        if(cola.length === 0){
+        if (!actual || actual.remaining <= 0 || quantumUsado >= quantum) {
+            if (actual && actual.remaining > 0) {
+                cola.push(actual);
+            }
+            actual = cola.shift() || null;
+            quantumUsado = 0;
+        }
 
+        colaSnapshots.push(cola.map(p => p.name).join(' '));
+
+        if (!actual) {
             gantt.push("IDLE");
             tiempo++;
             continue;
-
         }
 
-        let actual = cola.shift();
+        gantt.push(actual.name);
+        actual.remaining--;
+        quantumUsado++;
+        tiempo++;
 
-        let ejecutar = Math.min(quantum, actual.remaining);
-
-        for(let i=0;i<ejecutar;i++){
-
-            gantt.push(actual.name);
-
-            tiempo++;
-
-            procesos.forEach(p=>{
-
-                if(
-                    p.arrive <= tiempo &&
-                    p.remaining > 0 &&
-                    !p.agregado
-                ){
-
-                    cola.push(p);
-                    p.agregado = true;
-
-                }
-
-            });
-
-        }
-
-        actual.remaining -= ejecutar;
-
-        // Si el proceso aún no ha terminado, se vuelve a añadir a la cola
-        if (actual.remaining > 0) {
-            cola.push(actual);
-        } else {
-            // Si el proceso ha terminado
-            actual.ct = tiempo; // Completion Time
-            actual.wt = actual.ct - actual.arrive - actual.burst; // Waiting Time
-            actual.tat = actual.ct - actual.arrive; // Turnaround Time
+        if (actual.remaining <= 0) {
+            actual.ct = tiempo;
+            actual.wt = actual.ct - actual.arrive - actual.burst;
+            actual.tat = actual.ct - actual.arrive;
             completados++;
+            actual = null;
+            quantumUsado = 0;
         }
 
-    } // Fin del bucle while
+    }
 
-    // Calcular AWT y ACT después de que todos los procesos hayan terminado
     let totalWT = 0;
     let totalTAT = 0;
     procesos.forEach(p => {
@@ -335,6 +310,7 @@ function roundRobin(procesos, quantum){
     return {
         procesos: procesos,
         gantt: gantt,
+        colaSnapshots: colaSnapshots,
         awt: awt,
         act: act
     };
@@ -354,19 +330,15 @@ function generarGantt(resultado, titulo){
 
     // header: timeline indices
     html += "<tr><th>Proceso</th>";
-    // mostrar índices desde 0 hasta tiempo final (incluido) para que el eje sea consistente
-    for(let i=0;i<=resultado.gantt.length;i++){
+    for(let i=0;i<resultado.gantt.length;i++){
         html += `<th>${i}</th>`;
     }
     html += "</tr>";
 
-    // row showing the queue/execution sequence (like la imagen)
-    html += `<tr><td>Cola</td>`;
-    for(let i=0;i<=resultado.gantt.length;i++){
-        let name = '';
-        if (i < resultado.gantt.length) {
-            name = resultado.gantt[i] === 'IDLE' ? '' : resultado.gantt[i];
-        }
+    // row showing the ready queue at each time unit
+    html += `<tr><td>Cola de listos</td>`;
+    for(let i=0;i<resultado.gantt.length;i++){
+        let name = resultado.colaSnapshots && resultado.colaSnapshots[i] ? resultado.colaSnapshots[i] : '';
         html += `<td class='cola'>${name}</td>`;
     }
     html += `</tr>`;
@@ -376,19 +348,17 @@ function generarGantt(resultado, titulo){
 
         html += `<tr><td>${p.name}</td>`;
 
-        for(let t=0;t<=resultado.gantt.length;t++){
+        for(let t=0;t<resultado.gantt.length;t++){
 
             if (t < resultado.gantt.length && resultado.gantt[t] === p.name){
 
-                let esFinal =
-                    (t === resultado.gantt.length-1 ||
-                    resultado.gantt[t+1] !== p.name);
+                let esFinal = (t === (Number(p.ct) - 1));
 
                 if(esFinal){
 
                     html += "<td class='finish'>F</td>";
 
-                }else{
+                } else {
 
                     html += "<td class='run'>L</td>";
 
@@ -423,12 +393,12 @@ function generarGantt(resultado, titulo){
 
         <div>
             <span class="box run"></span>
-            L = Ejecutando
+            L = Ejecutando (cuando el proceso está en CPU)
         </div>
 
         <div>
             <span class="box wait"></span>
-            E = Esperando
+            E = Esperando (cuando el proceso ya llegó pero no está corriendo)
         </div>
 
         <div>
